@@ -35,3 +35,9 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Local configuration
+.env*
+.lottomagic-private/
+v2-rules.json
+hidden-content.json

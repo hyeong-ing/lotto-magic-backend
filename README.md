@@ -151,7 +151,7 @@ private String pickLuckMessage(int score) {
     if (score <= 20) return "우주 와이파이 끊김";
     if (score <= 40) return "조상님이 애쓰는 중";
     if (score <= 60) return "요정의 행운이 다가오는 중";
-    if (score <= 80) return "내인생약간상승황동티켓";
+    if (score <= 80) return "예시 문구";
     if (score <= 92) return "우주 통신 연결 완료";
 
     return "외계인도 박수치는 날";
@@ -300,3 +300,8 @@ registry.addMapping("/api/**")
 + Java 17 환경에서 이 저장소 폴더의 `./gradlew bootRun`을 실행합니다.
 + 테스트는 `./gradlew test`로 확인할 수 있습니다.
 + 화면까지 확인하려면 프론트엔드도 함께 실행해야 합니다.
+
+
+## V2 개발
+
+[개발 및 검증 안내](V2.md) · 작업 브랜치는 `develop`입니다. 운영 반영은 출시 승인 후 진행합니다.

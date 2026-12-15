@@ -68,7 +68,7 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException exception,
             HttpServletRequest request
     ) {
-        log.warn("HttpMessageNotReadableException occurred at {}: {}", request.getRequestURI(), exception.getMessage());
+        log.warn("HttpMessageNotReadableException occurred at {}", request.getRequestURI());
 
         ErrorResponse response = new ErrorResponse(
                 HttpStatus.BAD_REQUEST.value(),
@@ -88,6 +88,25 @@ public class GlobalExceptionHandler {
             Exception exception,
             HttpServletRequest request
     ) {
+        if (exception instanceof org.springframework.web.ErrorResponse mvcError
+                && (mvcError.getStatusCode().is4xxClientError()
+                || mvcError.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE))) {
+            int statusCode = mvcError.getStatusCode().value();
+            HttpStatus status = HttpStatus.resolve(statusCode);
+
+            ErrorResponse response = new ErrorResponse(
+                    statusCode,
+                    status != null ? status.getReasonPhrase() : "Client Error",
+                    "요청을 처리할 수 없습니다.",
+                    request.getRequestURI(),
+                    LocalDateTime.now()
+            );
+
+            return ResponseEntity.status(statusCode)
+                    .headers(mvcError.getHeaders())
+                    .body(response);
+        }
+
         log.error("Unhandled Exception occurred at {}", request.getRequestURI(), exception);
 
         ErrorResponse response = new ErrorResponse(
