@@ -41,3 +41,5 @@ out/
 .lottomagic-private/
 v2-rules.json
 hidden-content.json
+
+config/application-local.properties
