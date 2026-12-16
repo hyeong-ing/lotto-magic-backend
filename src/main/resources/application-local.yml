@@ -8,11 +8,6 @@ springdoc:
     operations-sorter: method
     tags-sorter: alpha
 
-management:
-  endpoint:
-    health:
-      show-details: always
-
 app:
   cors:
     allowed-origin: http://localhost:3000

@@ -1,7 +1,6 @@
 package com.lottomagic.lotto.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.lottomagic.lotto.service.FortuneService.Grade;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -10,4 +9,6 @@ import java.util.List;
 public record FortuneResponse(
         LocalDate date, List<String> selectedElementIds,
         int score, Grade grade, List<Integer> numbers, Integer messageSeed, String badgeId
-) {}
+) {
+    public enum Grade { BASIC, COMMON, ADVANCED, RARE, HEROIC, SUPREME, LEGENDARY, HIDDEN }
+}

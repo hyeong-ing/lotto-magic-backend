@@ -1,5 +1,11 @@
 server:
   port: ${PORT:8080}
+  tomcat:
+    threads:
+      max: 64
+    max-connections: 256
+    accept-count: 64
+    connection-timeout: 10s
   error:
     whitelabel:
       enabled: false
@@ -8,11 +14,16 @@ server:
     include-stacktrace: never
 
 spring:
+  # 통계 저장소만 필요할 때 연결한다. DB 장애 중에도 추첨 서버는 시작해야 한다.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
   application:
     name: lotto-backend
 
   profiles:
-    default: local
+    default: default
 
   jackson:
     serialization:
@@ -22,10 +33,22 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
 
-info:
-  app:
-    name: lotto-backend
-    description: 로또 번호 생성 마법진 백엔드 서버
-    version: v1.0.0
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# 연결 정보는 남기지 않고 통계 호출부의 정제된 경고만 기록한다.
+logging:
+  level:
+    org.flywaydb: "OFF"
+    com.zaxxer.hikari: "OFF"
+    org.postgresql: "OFF"
+    org.springframework.jdbc: "OFF"

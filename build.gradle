@@ -1,6 +1,6 @@
 plugins {
 	id 'java'
-	id 'org.springframework.boot' version '3.5.6'
+	id 'org.springframework.boot' version '3.5.16'
 	id 'io.spring.dependency-management' version '1.1.7'
 }
 
@@ -17,7 +17,21 @@ repositories {
 	mavenCentral()
 }
 
+// Spring Boot 3.5 BOM에 아직 없는 보안 패치를 같은 버전 계열에서 적용한다.
+ext['tomcat.version'] = '10.1.63'
+ext['jackson-bom.version'] = '2.21.10'
+ext['log4j2.version'] = '2.26.1'
+ext['commons-lang3.version'] = '3.22.0'
+ext['postgresql.version'] = '42.7.15'
+
 dependencies {
+	// 통계 저장과 스키마 이력
+	implementation 'org.springframework:spring-jdbc'
+	implementation 'com.zaxxer:HikariCP'
+	testImplementation 'org.flywaydb:flyway-core'
+	testRuntimeOnly 'org.flywaydb:flyway-database-postgresql'
+	runtimeOnly 'org.postgresql:postgresql'
+
 	// REST API 서버 만들기
 	implementation 'org.springframework.boot:spring-boot-starter-web'
 
@@ -46,4 +60,9 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+// 운영 서버와 분리된 준비 단계에서만 소유자 권한으로 실행한다.
+tasks.register('migrateStats', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.lottomagic.lotto.service.StatsMigration'
 }
