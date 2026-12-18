@@ -4,5 +4,11 @@ build
 *.iml
 .env
 .env.*
+.git
+.lottomagic-private
+v2-rules*.json
+hidden-content.json
+*.pem
+*.key
 .DS_Store
 config/application-local.properties
