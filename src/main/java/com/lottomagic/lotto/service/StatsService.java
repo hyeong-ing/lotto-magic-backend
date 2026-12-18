@@ -1,5 +1,6 @@
 package com.lottomagic.lotto.service;
 
+import com.lottomagic.lotto.SignedHeaders;
 import com.lottomagic.lotto.dto.FortuneResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +32,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 @Service
 public class StatsService implements AutoCloseable {
     public record Today(LocalDate date, Long visitorCount) {}
-    private record Event(UUID id, String subject) {}
     private record Cached(Today value, Instant until) {}
 
     private final StatsStore store;
@@ -54,51 +54,56 @@ public class StatsService implements AutoCloseable {
         this.secret = secret.getBytes(UTF_8);
     }
 
-    private Event verify(HttpServletRequest request, String kind, String selection) {
+    private UUID verify(HttpServletRequest request, String kind, String selection) {
         if (secret.length < 32 || !store.enabled()) return null;
-        String id = request.getHeader("X-Stats-Id");
-        String subject = request.getHeader("X-Stats-Subject");
-        String time = request.getHeader("X-Stats-Time");
-        String signature = request.getHeader("X-Stats-Signature");
-        if (id == null || subject == null || time == null || signature == null ||
-                !subject.matches("[0-9a-f]{64}") || !time.matches("[0-9]{10}") || signature.length() != 64 ||
+        String id = SignedHeaders.single(request, "X-Stats-Id");
+        String time = SignedHeaders.single(request, "X-Stats-Time");
+        String signature = SignedHeaders.single(request, "X-Stats-Signature");
+        if (id == null || time == null || signature == null ||
+                !time.matches("[0-9]{10}") || signature.length() != 64 ||
                 Math.abs(clock.instant().getEpochSecond() - Long.parseLong(time)) > 90) return null;
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret, "HmacSHA256"));
-            String input = String.join("\n", kind, id, subject, time, selection);
+            String input = String.join("\n", kind, id, time, selection);
             if (!MessageDigest.isEqual(mac.doFinal(input.getBytes(UTF_8)), HexFormat.of().parseHex(signature))) return null;
-            return new Event(UUID.fromString(id), subject);
+            return UUID.fromString(id);
         } catch (GeneralSecurityException | IllegalArgumentException ignored) {
             return null;
         }
     }
 
     public boolean duplicate(HttpServletRequest request, FortuneResponse result) {
-        Event event = verify(request, "draw", String.join(",", result.selectedElementIds()));
+        UUID event = verify(request, "draw", String.join(",", result.selectedElementIds()));
         if (event == null) return false;
-        return Boolean.TRUE.equals(run(() -> !store.record(event.id(), event.subject(), result.date(),
+        return Boolean.TRUE.equals(run(() -> !store.record(event, result.date(),
                 result.grade().name(), result.badgeId()), 250));
     }
 
     public Today view(HttpServletRequest request) {
         LocalDate day = LocalDate.now(clock.withZone(ZoneId.of("Asia/Seoul")));
-        Event event = verify(request, "view", "");
+        boolean read = "1".equals(SignedHeaders.single(request, "X-Stats-Read"));
+        UUID event = verify(request, read ? "read" : "view", "");
         Long count = event == null ? null : run(() -> {
-            store.record(event.id(), event.subject(), day, null, null);
-            return visitors(day);
+            Cached snapshot = cached;
+            if (read && snapshot != null && snapshot.value().date().equals(day)
+                    && snapshot.until().isAfter(clock.instant())) {
+                return snapshot.value().visitorCount();
+            }
+            Long value = read ? store.visitors(day) : store.visit(event, day);
+            if (value != null) cache(day, value);
+            return value;
         }, 3000);
         return new Today(day, count);
     }
 
-    private synchronized long visitors(LocalDate day) {
-        Instant now = clock.instant();
-        if (cached != null && cached.value().date().equals(day) && cached.until().isAfter(now)) {
-            return cached.value().visitorCount();
+    // DB 대기 중에는 잠그지 않는다. 먼저 시작한 조회가 늦게 끝나도 새 집계를 덮지 않는다.
+    private synchronized void cache(LocalDate day, long value) {
+        if (cached != null) {
+            Today last = cached.value();
+            if (last.date().isAfter(day) || (last.date().equals(day) && last.visitorCount() > value)) return;
         }
-        long count = store.visitors(day);
-        cached = new Cached(new Today(day, count), now.plusSeconds(30));
-        return count;
+        cached = new Cached(new Today(day, value), clock.instant().plusSeconds(30));
     }
 
     private <T> T run(Callable<T> operation, int timeoutMs) {

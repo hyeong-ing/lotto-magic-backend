@@ -23,37 +23,20 @@ import java.util.regex.Pattern;
 @Slf4j
 @Service
 public class StatsStore implements AutoCloseable {
-    // 한 SQL 문 안에서 수신, 최초 기록, 일계를 함께 커밋한다. 잠금 순서는 항상 동일하다.
+    // 요청 중복 방지와 일계 증분을 함께 커밋한다. 전설이면 뱃지도 같은 문장에서 갱신한다.
     private static final String RECORD = """
             WITH accepted AS (
                 INSERT INTO receipt(event_id) VALUES (:event)
                 ON CONFLICT DO NOTHING RETURNING event_id
-            ), metrics(metric, dimension, period) AS (
-                VALUES
-                    ('views', '', CASE WHEN :grade = '' THEN 'all' END),
-                    ('visitors', '', CASE WHEN :grade = '' THEN 'day' END),
-                    ('draws', '', CASE WHEN :grade <> '' THEN 'all' END),
-                    ('generators', '', CASE WHEN :grade <> '' THEN 'day' END),
-                    ('grade', :grade, CASE WHEN :grade <> '' THEN 'all' END),
-                    ('earners', :grade, CASE WHEN :grade IN ('SUPREME','LEGENDARY','HIDDEN') THEN 'day' END),
-                    ('hundred', '', CASE WHEN :grade IN ('SUPREME','LEGENDARY') THEN 'day' END),
-                    ('first', :grade, CASE WHEN :grade IN ('LEGENDARY','HIDDEN') THEN 'first' END),
-                    ('badge_first', :badge, CASE WHEN :grade = 'LEGENDARY' THEN 'first' END)
-            ), fresh AS (
-                INSERT INTO seen(scope, subject, day, expires_at)
-                SELECT metric || '/' || dimension, :subject,
-                       CASE WHEN period = 'day' THEN :day ELSE DATE '1970-01-01' END,
-                       now() + CASE WHEN period = 'day' THEN INTERVAL '35 days' ELSE INTERVAL '365 days' END
-                FROM metrics CROSS JOIN accepted
-                WHERE period IN ('day','first')
-                ORDER BY metric, dimension
-                ON CONFLICT DO NOTHING RETURNING scope
+            ), metrics(metric, dimension) AS (
+                SELECT CASE WHEN :grade = '' THEN 'visitors' ELSE 'grade' END, :grade
+                UNION ALL SELECT 'badge', :badge WHERE :grade = 'LEGENDARY'
             )
             INSERT INTO daily(day, metric, dimension, value)
             SELECT :day, metric, dimension, 1 FROM metrics CROSS JOIN accepted
-            WHERE period = 'all' OR metric || '/' || dimension IN (SELECT scope FROM fresh)
             ORDER BY metric, dimension
             ON CONFLICT (day, metric, dimension) DO UPDATE SET value = daily.value + 1
+            RETURNING value
             """;
 
     private static final Pattern NEON = Pattern.compile(
@@ -79,16 +62,25 @@ public class StatsStore implements AutoCloseable {
                 && !env.getProperty("LOTTO_STATS_PASSWORD", "").isBlank();
     }
 
-    public boolean record(UUID event, String subject, LocalDate day, String grade, String badge) {
+    public boolean record(UUID event, LocalDate day, String grade, String badge) {
+        return increment(event, day, grade, badge) != null;
+    }
+
+    public Long visit(UUID event, LocalDate day) {
+        Long count = increment(event, day, "", "");
+        return count == null ? visitors(day) : count;
+    }
+
+    private Long increment(UUID event, LocalDate day, String grade, String badge) {
         try {
-            return write(database(), event, subject, day, grade, badge);
+            return write(database(), event, day, grade, badge);
         } catch (CannotGetJdbcConnectionException error) {
             nextAttempt = System.currentTimeMillis() + 30_000;
             throw error;
         }
     }
 
-    private boolean write(NamedParameterJdbcTemplate db, UUID event, String subject, LocalDate day, String grade, String badge) {
+    private Long write(NamedParameterJdbcTemplate db, UUID event, LocalDate day, String grade, String badge) {
         try {
             cleanup(db);
         } catch (CannotGetJdbcConnectionException error) {
@@ -97,24 +89,23 @@ public class StatsStore implements AutoCloseable {
             // 정리 권한이나 잠금 문제로 이번 집계까지 누락시키지 않는다.
             log.warn("event=stats_cleanup_failed type={}", error.getClass().getSimpleName());
         }
-        return db.update(RECORD, Map.of("event", event, "subject", subject, "day", day,
-                "grade", grade == null ? "" : grade, "badge", badge == null ? "" : badge)) > 0;
+        return db.query(RECORD, Map.of("event", event, "day", day, "grade", grade,
+                "badge", badge == null ? "" : badge), rs -> rs.next() ? rs.getLong(1) : null);
     }
 
-    public long visitors(LocalDate day) {
+    public Long visitors(LocalDate day) {
         return database().queryForObject("""
-                SELECT coalesce(sum(value), 0) FROM daily
+                SELECT max(value) FROM daily
                 WHERE day = :day AND metric = 'visitors' AND dimension = ''
                 """, Map.of("day", day), Long.class);
     }
 
-    // 유휴 DB를 깨우지 않고 트래픽이 있을 때만 시간당 한 번 정리한다.
+    // 유휴 DB를 깨우지 않고 트래픽이 있을 때만 10분마다 한 번 정리한다.
     private void cleanup(NamedParameterJdbcTemplate db) {
         long now = System.currentTimeMillis();
         long due = nextCleanup.get();
-        if (now >= due && nextCleanup.compareAndSet(due, now + 3_600_000)) {
-            db.getJdbcTemplate().update("DELETE FROM receipt WHERE created_at < now() - interval '48 hours'");
-            db.getJdbcTemplate().update("DELETE FROM seen WHERE expires_at < now()");
+        if (now >= due && nextCleanup.compareAndSet(due, now + 600_000)) {
+            db.getJdbcTemplate().update("DELETE FROM receipt WHERE created_at < now() - interval '10 minutes'");
         }
     }
 

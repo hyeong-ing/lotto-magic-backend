@@ -1,5 +1,6 @@
 package com.lottomagic.config;
 
+import com.lottomagic.lotto.SignedHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,9 +50,9 @@ public class ServiceAuthFilter extends OncePerRequestFilter {
             response.setStatus(503);
             return;
         }
-        String time = request.getHeader("X-Service-Time");
-        String nonce = request.getHeader("X-Service-Nonce");
-        String signature = request.getHeader("X-Service-Signature");
+        String time = SignedHeaders.single(request, "X-Service-Time");
+        String nonce = SignedHeaders.single(request, "X-Service-Nonce");
+        String signature = SignedHeaders.single(request, "X-Service-Signature");
         if (request.getQueryString() != null || time == null || !time.matches("[0-9]{10}") ||
                 nonce == null || !nonce.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}") ||
                 signature == null || !signature.matches("[0-9a-f]{64}")) {

@@ -151,7 +151,7 @@ private String pickLuckMessage(int score) {
     if (score <= 20) return "우주 와이파이 끊김";
     if (score <= 40) return "조상님이 애쓰는 중";
     if (score <= 60) return "요정의 행운이 다가오는 중";
-    if (score <= 80) return "예시 문구";
+    if (score <= 80) return "내인생약간상승황동티켓";
     if (score <= 92) return "우주 통신 연결 완료";
 
     return "외계인도 박수치는 날";
